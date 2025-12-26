@@ -19,7 +19,6 @@ use esp_hal::{
 
 use core::cell::RefCell;
 use embedded_hal_bus::i2c::RefCellDevice;
-use embedded_hal::i2c::I2c as I2cTrait;
 
 use embedded_graphics::{
     mono_font::{ascii::FONT_6X10, MonoTextStyleBuilder},
@@ -30,81 +29,9 @@ use embedded_graphics::{
 };
 use ssd1306::{prelude::*, I2CDisplayInterface, Ssd1306, mode::BufferedGraphicsMode};
 
+pub use test_embedded::lsm6ds3tr::Lsm6ds3tr;
 
 
-///////////////////////////////////////////////////////
-/// ///////////////////////////////////////////////////
-/// ///////////////////////////////////////////////////
-
-const IMU_ADDR: u8 = 0x6A;
-
-const REG_WHO_AM_I: u8  = 0x0F;
-const REG_CTRL1_XL: u8  = 0x10;
-const REG_OUTX_L_XL: u8 = 0x28;
-
-struct MonPiloteIMU<'a, I> {
-    i2c: I,
-    phantom: core::marker::PhantomData<&'a ()>,
-}
-
-impl<'a, I, E> MonPiloteIMU<'a, I>
-where
-    I: I2cTrait<Error = E>,
-    E: core::fmt::Debug, // Nécessaire pour afficher l'erreur exacte
-{
-    pub fn new(i2c: I) -> Self {
-        Self { i2c, phantom: core::marker::PhantomData }
-    }
-
-    pub fn init(&mut self) -> Result<(), E> {
-        println!("--- Début INIT IMU ---");
-        
-        let mut buffer = [0u8; 1];
-        
-        // 1. Essai de lecture du registre WHO_AM_I (0x0F)
-        match self.i2c.write_read(IMU_ADDR, &[REG_WHO_AM_I], &mut buffer) {
-            Ok(_) => println!("Lecture ID OK. Valeur reçue: 0x{:02X}", buffer[0]),
-            Err(e) => {
-                println!("ERREUR de lecture ID: {:?}", e);
-                return Err(e);
-            }
-        }
-
-        // Le LSM6DS3 retourne souvent 0x69 même si son adresse I2C est 0x6A.
-        // On accepte 0x69, 0x6A et 0x6C (LSM6DSO) pour être large.
-        if buffer[0] == 0x69 || buffer[0] == 0x6A || buffer[0] == 0x6C {
-            println!("Puce reconnue compatible !");
-        } else {
-            println!("ATTENTION: ID inattendu (0x{:02X}), mais on continue...", buffer[0]);
-        }
-
-        println!("Tentative de configuration du CTRL1_XL...");
-
-        // 2. Configuration : ODR 104 Hz, Scale +/- 2g
-        match self.i2c.write(IMU_ADDR, &[REG_CTRL1_XL, 0x40]) {
-            Ok(_) => println!("Écriture config OK !"),
-            Err(e) => {
-                println!("ERREUR d'écriture config: {:?}", e);
-                return Err(e);
-            }
-        }
-        
-        println!("--- Fin INIT IMU ---");
-        Ok(())
-    }
-
-    pub fn lire_raw(&mut self) -> Result<(i16, i16, i16), E> {
-        let mut data = [0u8; 6];
-        // Si cette ligne échoue, c'est souvent un problème de câblage (Pull-up)
-        self.i2c.write_read(IMU_ADDR, &[REG_OUTX_L_XL], &mut data)?;
-
-        let x = (data[0] as i16) | ((data[1] as i16) << 8);
-        let y = (data[2] as i16) | ((data[3] as i16) << 8);
-        let z = (data[4] as i16) | ((data[5] as i16) << 8);
-
-        Ok((x, y, z))
-    }
-}
 
 
 #[panic_handler]
@@ -165,7 +92,7 @@ fn main() -> ! {
     let i2c_bus_gyro = RefCell::new(i2c_gyro);
 
     let i2c_sensor = RefCellDevice::new(&i2c_bus_gyro);
-    let mut mon_imu = MonPiloteIMU::new(i2c_sensor);
+    let mut mon_imu = Lsm6ds3tr::new(i2c_sensor);
 
     if let Err(_) = mon_imu.init() {
         println!("ERREUR: Impossible de configurer le capteur IMU");

@@ -25,14 +25,6 @@ use embedded_graphics::{
 };
 use ssd1306::{prelude::*, I2CDisplayInterface, Ssd1306, mode::BufferedGraphicsMode};
 
-use mousefood::{EmbeddedBackend, EmbeddedBackendConfig};
-use ratatui::layout::{Constraint, Flex, Layout};
-use ratatui::widgets::{Block, Paragraph, Wrap};
-use ratatui::{Frame, Terminal, style::*};
-
-extern crate alloc;
-
-
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
@@ -44,21 +36,6 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 // For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
 esp_bootloader_esp_idf::esp_app_desc!();
 
-macro_rules! render_ratatui {
-    ($display:expr, $draw_fn:expr) => {
-        {
-            // On crée le backend et le terminal temporairement
-            let backend = EmbeddedBackend::new($display, EmbeddedBackendConfig::default());
-            let mut terminal = Terminal::new(backend).unwrap();
-            
-            // On dessine
-            terminal.draw($draw_fn).unwrap();
-        } // <--- terminal est détruit ici, libérant l'écran
-        
-        // On envoie le buffer à l'écran SSD1306
-        $display.flush().unwrap();
-    };
-}
 
 #[allow(
     clippy::large_stack_frames,
@@ -74,28 +51,15 @@ fn main() -> ! {
 
     let peripherals = esp_hal::init(config);
 
-
-    esp_alloc::heap_allocator!(size: 64 * 1024); 
-
     println!("Tentative de déblocage du bus...");
 
     let mut scl = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
-    let mut sda = Output::new(peripherals.GPIO39, Level::High, OutputConfig::default());
 
-    for _ in 0..9 {
-        scl.set_low();
-        let delay_start = Instant::now();
-    while delay_start.elapsed() < Duration::from_millis(10) {}
-        scl.set_high();
-        let delay_start = Instant::now();
-    while delay_start.elapsed() < Duration::from_millis(10) {}
-    }
-
-
+    force_reset_clock(&mut scl);
     
     let i2c_config = Config::default().with_frequency(Config::default().frequency());
 
-    let i2c_sda = unsafe { peripherals::GPIO39::steal() };
+    let i2c_sda = peripherals.GPIO39;
     let i2c_scl = unsafe { peripherals::GPIO38::steal() };
 
     let i2c = I2c::new(peripherals.I2C0, i2c_config).unwrap()
@@ -110,9 +74,6 @@ fn main() -> ! {
 
     display.init().unwrap();
 
-    // let backend = EmbeddedBackend::new(&mut display, EmbeddedBackendConfig::default());
-    // let mut terminal = Terminal::new(backend).unwrap();
-
     
 
     let text_style = MonoTextStyleBuilder::new()
@@ -123,30 +84,27 @@ fn main() -> ! {
 
     loop {
 
-        render_ratatui!(&mut display, draw);
-
-
         println!("ça marche");
 
-        // // 1. Effacer l'écran
-        // display.clear_buffer();
+        // 1. Effacer l'écran
+        display.clear_buffer();
 
-        // // 2. Dessiner du texte
-        // Text::with_baseline("eheheh", Point::new(0, 0), text_style, Baseline::Top)
-        //     .draw(&mut display)
-        //     .unwrap();
+        // 2. Dessiner du texte
+        Text::with_baseline("c'est noel", Point::new(0, 0), text_style, Baseline::Top)
+            .draw(&mut display)
+            .unwrap();
 
-        // Text::with_baseline("fhrfeiufre", Point::new(0, 16), text_style, Baseline::Top)
-        //     .draw(&mut display)
-        //     .unwrap();
+        Text::with_baseline("fhrfeiufre", Point::new(0, 16), text_style, Baseline::Top)
+            .draw(&mut display)
+            .unwrap();
             
-        // Text::with_baseline("alooooo", Point::new(0, 32), text_style, Baseline::Top)
-        //     .draw(&mut display)
-        //     .unwrap();
+        Text::with_baseline("alooooo", Point::new(0, 32), text_style, Baseline::Top)
+            .draw(&mut display)
+            .unwrap();
 
-        // display.flush().unwrap();
+        display.flush().unwrap();
 
-        // println!("Affichage mis à jour !");
+        println!("Affichage mis à jour !");
 
         let delay_start = Instant::now();
         while delay_start.elapsed() < Duration::from_millis(500) {}
@@ -170,6 +128,17 @@ fn main() -> ! {
     
 }
 
+pub fn force_reset_clock(scl: &mut Output) {
+    for _ in 0..9 {
+        scl.set_low();
+        let delay_start = Instant::now();
+    while delay_start.elapsed() < Duration::from_millis(10) {}
+        scl.set_high();
+        let delay_start = Instant::now();
+    while delay_start.elapsed() < Duration::from_millis(10) {}
+    }
+
+}
 
 
 pub fn button_pressed(button: &Input, was_pressed: &mut bool) {
@@ -182,31 +151,5 @@ pub fn button_pressed(button: &Input, was_pressed: &mut bool) {
     while delay_start.elapsed() < Duration::from_millis(100) {}
 } 
 
-fn draw(frame: &mut Frame) {
-
-    let outer_block = Block::bordered()
-        .border_style(Style::new().white())
-        .title(" ESP32 Dashboard ");
-    frame.render_widget(outer_block, frame.area());
-
-    let vertical_layout = Layout::vertical([Constraint::Length(3)])
-        .flex(Flex::Center)
-        .split(frame.area());
-
-    let horizontal_layout = Layout::horizontal([Constraint::Length(25)])
-        .flex(Flex::Center)
-        .split(vertical_layout[0]);
-
-    let text = "zaza";
-    let paragraph = Paragraph::new(text.white())
-        .wrap(Wrap { trim: true })
-        .centered();
-
-    let bordered_block = Block::bordered()
-        .border_style(Style::new().yellow())
-        .title(" impl Zaza ");
-
-    frame.render_widget(paragraph.block(bordered_block), horizontal_layout[0]);
-}
 
 

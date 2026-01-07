@@ -1,3 +1,6 @@
 #![no_std]
 
-pub mod lsm6ds3tr;
+pub mod sensors;
+pub mod hardware;
+pub mod display;
+pub mod spirit_level;

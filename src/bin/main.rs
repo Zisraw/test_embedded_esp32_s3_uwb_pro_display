@@ -10,7 +10,7 @@
 use esp_println::println;
 use esp_hal::{
     clock::CpuClock, 
-    gpio::{Level, Output, OutputConfig}, 
+    gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull}, 
     i2c::master::{Config, I2c}, 
     main, 
     peripherals::{self},
@@ -18,11 +18,19 @@ use esp_hal::{
 
 use test_embedded::{
     hardware::wait::wait,
+    hardware::button::button_pressed,
     sensors::gyro::init_gyro, 
-    spirit_level::level::{SpiritLevel, draw_angles, draw_bubble, draw_crosshair},
+    spirit_level::level::SpiritLevel,
     hardware::i2c::force_reset_clock,
     display::screen::init_screen,
+    cube_3d::cube::Cube3D,
 };
+
+#[derive(PartialEq)]
+enum DisplayMode {
+    SpiritLevel,
+    Cube3D,
+}
 
 
 #[panic_handler]
@@ -66,23 +74,44 @@ fn main() -> ! {
     let mut display = init_screen(i2c_screen);
     let mut gyro = init_gyro(i2c_gyro);
     
+    let button_config = InputConfig::default().with_pull(Pull::Up);
+    let button = Input::new(peripherals.GPIO0, button_config);
+    let mut button_was_pressed = false;
+    
     let mut spirit_level = SpiritLevel::new();
+    let mut cube = Cube3D::new();
+    
+    let mut current_mode = DisplayMode::SpiritLevel;
+
+    println!("Press the button to switch mode");
 
     loop {
+        if button_pressed(&button, &mut button_was_pressed) {
+            current_mode = match current_mode {
+                DisplayMode::SpiritLevel => {
+                    println!("Mode: Cube 3D");
+                    DisplayMode::Cube3D
+                },
+                DisplayMode::Cube3D => {
+                    println!("Mode: Spirit level");
+                    DisplayMode::SpiritLevel
+                },
+            };
+            wait(200);
+        }
+        
         display.clear_buffer();
-    
-        draw_crosshair(&mut display);
     
         match gyro.read_raw() {
             Ok((raw_x, raw_y, raw_z)) => {
-                let (bubble_pos_x, bubble_pos_y) = spirit_level.calculate_bubble_position(raw_x, raw_y, raw_z);
-        
-                draw_bubble(&mut display, bubble_pos_x, bubble_pos_y);
-        
-                let (deg_x, deg_y, deg_z) = spirit_level.calculate_angles();
-                let mode_vertical = spirit_level.is_vertical_mode();
-                let is_level = spirit_level.is_level();
-                draw_angles(&mut display, deg_x, deg_y, deg_z, mode_vertical, is_level);
+                match current_mode {
+                    DisplayMode::SpiritLevel => {
+                        spirit_level.render(&mut display, raw_x, raw_y, raw_z);
+                    },
+                    DisplayMode::Cube3D => {
+                        cube.render(&mut display, raw_x, raw_y);
+                    },
+                }
             },
             Err(_) => {
                 println!("Error reading gyro");

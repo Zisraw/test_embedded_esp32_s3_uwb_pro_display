@@ -75,9 +75,7 @@ impl SpiritLevel {
         (offset_x, offset_y, mode_vertical)
     }
 
-    pub fn calculate_bubble_position(&mut self, raw_x: i16, raw_y: i16, raw_z: i16) -> (i32, i32) {
-        self.apply_filter(raw_x, raw_y, raw_z);
-
+    fn calculate_bubble_position(&mut self) -> (i32, i32) {
         let (mut offset_x, mut offset_y, _mode_vertical) = self.calculate_offsets();
 
         // make sure bubble doesn't go out of screen
@@ -90,7 +88,7 @@ impl SpiritLevel {
         (bubble_pos_x, bubble_pos_y)
     }
 
-    pub fn calculate_angles(&self) -> (i32, i32, i32) {
+    fn calculate_angles(&self) -> (i32, i32, i32) {
         // 1g (90°) = ~16384 units
         // 1 rad = ~57.3°
         // 16384 / 57.3 ≈ 286.0
@@ -102,95 +100,113 @@ impl SpiritLevel {
         (deg_x, deg_y, deg_z)
     }
 
-    pub fn is_level(&self) -> bool {
+    fn is_level(&self) -> bool {
         let (deg_x, deg_y, deg_z) = self.calculate_angles();
     
         if self.is_vertical_mode() {
-            // En mode vertical : vérifier X et Z
             deg_x.abs() < 2 && deg_z.abs() < 2
         } else {
-            // En mode horizontal : vérifier X et Y
             deg_x.abs() < 2 && deg_y.abs() < 2
         }
     }
 
-    pub fn is_vertical_mode(&self) -> bool {
+    fn is_vertical_mode(&self) -> bool {
         self.filtered_y.abs() > VERTICAL_TRESHOLD
     }
-}
 
-pub fn draw_crosshair<T: DriverMode>(display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>) {
-    
-    let line_style = PrimitiveStyleBuilder::new()
-        .stroke_color(BinaryColor::On)
-        .stroke_width(1)
-        .build();
-    
-    // Crosshair Circle
-    Circle::new(Point::new(CENTER_X - CROSSHAIR_RADIUS as i32, CENTER_Y - CROSSHAIR_RADIUS as i32), CROSSHAIR_RADIUS * 2)
-        .into_styled(line_style)
-        .draw( display).ok();
+    fn draw_crosshair<T: DriverMode>(&self, display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>) {
+        let line_style = PrimitiveStyleBuilder::new()
+            .stroke_color(BinaryColor::On)
+            .stroke_width(1)
+            .build();
         
-    // Crosshair Horizontal
-    Line::new(Point::new(CENTER_X - (CROSSHAIR_RADIUS as i32 + 5), CENTER_Y), Point::new(CENTER_X + (CROSSHAIR_RADIUS as i32 + 5), CENTER_Y))
-        .into_styled(line_style)
-        .draw(display).ok();
-        
-    // Crosshair Vertical
-    Line::new(Point::new(CENTER_X, CENTER_Y - (CROSSHAIR_RADIUS as i32 + 5)), Point::new(CENTER_X, CENTER_Y + (CROSSHAIR_RADIUS as i32 + 5)))
-        .into_styled(line_style)
-        .draw( display).ok();
-}
-
-pub fn draw_bubble<T: DriverMode>(
-    display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>,
-    bubble_pos_x: i32,
-    bubble_pos_y: i32
-) {
-    let bubble_style = PrimitiveStyleBuilder::new()
-        .fill_color(BinaryColor::On)
-        .build();
-
-    Circle::new(
-        Point::new(bubble_pos_x - BUBBLE_RADIUS as i32, bubble_pos_y - BUBBLE_RADIUS as i32),
-        BUBBLE_RADIUS * 2
-    )
-    .into_styled(bubble_style)
-    .draw(display).ok();
-}
-
-pub fn draw_angles<T: DriverMode>(
-    display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>,
-    deg_x: i32,
-    deg_y: i32,
-    deg_z: i32,
-    mode_vertical: bool,
-    is_level: bool
-) {
-
-    let text_style = MonoTextStyleBuilder::new()
-        .font(&FONT_6X10)
-        .text_color(BinaryColor::On)
-        .build();
-
-    let mut text_buffer = heapless::String::<32>::new();
-
-    text_buffer.clear();
-    write!(text_buffer, "X:{} deg", deg_x).ok();
-    Text::with_baseline(&text_buffer, Point::new(0, 0), text_style, Baseline::Top)
-        .draw(display).ok();
-
-    text_buffer.clear();
-    if mode_vertical {
-        write!(text_buffer, "Z:{} deg", deg_z).ok();
-    } else {
-        write!(text_buffer, "Y:{} deg", deg_y).ok();
-    }
-    Text::with_baseline(&text_buffer, Point::new(80, 0), text_style, Baseline::Top)
-        .draw(display).ok();
-
-    if is_level {
-        Text::with_baseline("OK", Point::new(58, 54), text_style, Baseline::Top)
+        // Crosshair Circle
+        Circle::new(Point::new(CENTER_X - CROSSHAIR_RADIUS as i32, CENTER_Y - CROSSHAIR_RADIUS as i32), CROSSHAIR_RADIUS * 2)
+            .into_styled(line_style)
             .draw(display).ok();
+            
+        // Crosshair Horizontal
+        Line::new(Point::new(CENTER_X - (CROSSHAIR_RADIUS as i32 + 5), CENTER_Y), Point::new(CENTER_X + (CROSSHAIR_RADIUS as i32 + 5), CENTER_Y))
+            .into_styled(line_style)
+            .draw(display).ok();
+            
+        // Crosshair Vertical
+        Line::new(Point::new(CENTER_X, CENTER_Y - (CROSSHAIR_RADIUS as i32 + 5)), Point::new(CENTER_X, CENTER_Y + (CROSSHAIR_RADIUS as i32 + 5)))
+            .into_styled(line_style)
+            .draw(display).ok();
+    }
+
+    fn draw_bubble<T: DriverMode>(
+        &self,
+        display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>,
+        bubble_pos_x: i32,
+        bubble_pos_y: i32
+    ) {
+        let bubble_style = PrimitiveStyleBuilder::new()
+            .fill_color(BinaryColor::On)
+            .build();
+
+        Circle::new(
+            Point::new(bubble_pos_x - BUBBLE_RADIUS as i32, bubble_pos_y - BUBBLE_RADIUS as i32),
+            BUBBLE_RADIUS * 2
+        )
+        .into_styled(bubble_style)
+        .draw(display).ok();
+    }
+
+    fn draw_angles<T: DriverMode>(
+        &self,
+        display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>,
+        deg_x: i32,
+        deg_y: i32,
+        deg_z: i32,
+        mode_vertical: bool,
+        is_level: bool
+    ) {
+        let text_style = MonoTextStyleBuilder::new()
+            .font(&FONT_6X10)
+            .text_color(BinaryColor::On)
+            .build();
+
+        let mut text_buffer = heapless::String::<32>::new();
+
+        text_buffer.clear();
+        write!(text_buffer, "X:{} deg", deg_x).ok();
+        Text::with_baseline(&text_buffer, Point::new(0, 0), text_style, Baseline::Top)
+            .draw(display).ok();
+
+        text_buffer.clear();
+        if mode_vertical {
+            write!(text_buffer, "Z:{} deg", deg_z).ok();
+        } else {
+            write!(text_buffer, "Y:{} deg", deg_y).ok();
+        }
+        Text::with_baseline(&text_buffer, Point::new(80, 0), text_style, Baseline::Top)
+            .draw(display).ok();
+
+        if is_level {
+            Text::with_baseline("OK", Point::new(58, 54), text_style, Baseline::Top)
+                .draw(display).ok();
+        }
+    }
+
+    pub fn render<T: DriverMode>(
+        &mut self, 
+        display: &mut Ssd1306<I2CInterface<I2c<T>>, DisplaySize128x64, BufferedGraphicsMode<DisplaySize128x64>>,
+        raw_x: i16, 
+        raw_y: i16, 
+        raw_z: i16
+    ) {
+        self.apply_filter(raw_x, raw_y, raw_z);
+
+        let (bubble_pos_x, bubble_pos_y) = self.calculate_bubble_position();
+
+        let (deg_x, deg_y, deg_z) = self.calculate_angles();
+        let mode_vertical = self.is_vertical_mode();
+        let is_level = self.is_level();
+
+        self.draw_crosshair(display);
+        self.draw_bubble(display, bubble_pos_x, bubble_pos_y);
+        self.draw_angles(display, deg_x, deg_y, deg_z, mode_vertical, is_level);
     }
 }

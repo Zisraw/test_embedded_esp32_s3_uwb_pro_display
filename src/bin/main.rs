@@ -16,11 +16,14 @@ use esp_hal::{
     peripherals::{self},
 };
 
+use embedded_hal_bus::i2c::RefCellDevice;
+use core::cell::RefCell;
+
 use test_embedded::{
     hardware::wait::wait,
     hardware::button::button_pressed,
-    sensors::gyro::init_gyro, 
-    spirit_level::level::SpiritLevel,
+    sensors::{gyro::init_gyro, magneto::init_magneto}, 
+    tools::{level::SpiritLevel, compass::Compass},
     hardware::i2c::force_reset_clock,
     display::screen::init_screen,
     cube_3d::cube::Cube3D,
@@ -30,6 +33,7 @@ use test_embedded::{
 enum DisplayMode {
     SpiritLevel,
     Cube3D,
+    Compass,
 }
 
 
@@ -71,15 +75,23 @@ fn main() -> ! {
     .with_sda(peripherals.GPIO6)
     .with_scl(peripherals.GPIO5);
 
+    let i2c_bus = RefCell::new(i2c_gyro);
+
+    let i2c_gyro_device = RefCellDevice::new(&i2c_bus);
+    let i2c_mag_device = RefCellDevice::new(&i2c_bus);
+
+
     let mut display = init_screen(i2c_screen);
-    let mut gyro = init_gyro(i2c_gyro);
-    
+    let mut gyro = init_gyro(i2c_gyro_device);
+    let mut magneto = init_magneto(i2c_mag_device);
+
     let button_config = InputConfig::default().with_pull(Pull::Up);
     let button = Input::new(peripherals.GPIO0, button_config);
     let mut button_was_pressed = false;
     
     let mut spirit_level = SpiritLevel::new();
     let mut cube = Cube3D::new();
+    let mut compass = Compass::new();
     
     let mut current_mode = DisplayMode::SpiritLevel;
 
@@ -93,6 +105,10 @@ fn main() -> ! {
                     DisplayMode::Cube3D
                 },
                 DisplayMode::Cube3D => {
+                    println!("Mode: Compass");
+                    DisplayMode::Compass
+                },
+                DisplayMode::Compass => {
                     println!("Mode: Spirit level");
                     DisplayMode::SpiritLevel
                 },
@@ -101,20 +117,35 @@ fn main() -> ! {
         }
         
         display.clear_buffer();
-    
-        match gyro.read_raw() {
-            Ok((raw_x, raw_y, raw_z)) => {
-                match current_mode {
-                    DisplayMode::SpiritLevel => {
-                        spirit_level.render(&mut display, raw_x, raw_y, raw_z);
+
+        match current_mode {
+            DisplayMode::SpiritLevel | DisplayMode::Cube3D => {
+                match gyro.read_raw() {
+                    Ok((raw_x, raw_y, raw_z)) => {
+                        match current_mode {
+                            DisplayMode::SpiritLevel => {
+                                spirit_level.render(&mut display, raw_x, raw_y, raw_z);
+                            },
+                            DisplayMode::Cube3D => {
+                                cube.render(&mut display, raw_x, raw_y);
+                            },
+                            _ => {}
+                        }
                     },
-                    DisplayMode::Cube3D => {
-                        cube.render(&mut display, raw_x, raw_y);
-                    },
+                    Err(_) => {
+                        println!("Error reading gyro");
+                    }
                 }
             },
-            Err(_) => {
-                println!("Error reading gyro");
+            DisplayMode::Compass => {
+                match magneto.read_raw() {
+                    Ok((mag_x, mag_y, mag_z)) => {
+                        compass.render(&mut display, mag_x, mag_y, mag_z);
+                    },
+                    Err(_) => {
+                        println!("Error reading magnetometer");
+                    }
+                }
             }
         }
     
